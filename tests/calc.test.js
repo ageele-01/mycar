@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseNumber, todayStr, shiftMonth, currentOdometer, oilStatus,
-  dateStatus, latestExpiry, totals,
+  dateStatus, latestExpiry, totals, odometerAge,
 } from '../js/calc.js';
 
 const oil = { type: 'oil', date: '2026-11-01', createdAt: 1, odometer: 200000, interval: 5000, cost: 150 };
@@ -28,6 +28,24 @@ test('التحديث اليدوي الأحدث يصحح قراءة غلط', () =
   const records = [oil, fuel(2040000)];
   assert.equal(currentOdometer(records, { value: 204000, date: '2026-11-20', createdAt: 3 }), 204000);
   assert.equal(currentOdometer([], null), null);
+});
+
+test('تصحيح عداد سجل الزيت ما يغير العداد الحالي', () => {
+  const manual = { value: 205000, date: '2026-11-01', createdAt: 0 };
+  const corrected = { ...oil, odometer: 204000, odometerCopied: true };
+  assert.equal(currentOdometer([corrected], manual), 205000);
+  assert.equal(oilStatus([corrected], manual).due, 209000);
+  assert.equal(currentOdometer([corrected], null), 204000);
+});
+
+test('تذكير تحديث العداد', () => {
+  const manual = { value: 205000, date: '2026-11-19', createdAt: 5 };
+  assert.equal(odometerAge([], manual, '2026-12-02'), null); // 13 يوم
+  assert.equal(odometerAge([], manual, '2026-12-03'), 14);
+  assert.equal(odometerAge([oil], null, '2026-12-03'), 32);
+  assert.equal(odometerAge([], null, '2026-12-03'), null);
+  // سجل جديد ياخذ العداد تلقائياً ما يعتبر تحديث
+  assert.equal(odometerAge([fuel(205000, '2026-12-03')], manual, '2026-12-03'), 14);
 });
 
 test('تنبيه التواريخ', () => {

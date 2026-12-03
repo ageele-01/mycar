@@ -18,11 +18,6 @@ const mapsUrl = (p) => `https://www.google.com/maps/dir/?api=1&destination=${Num
 const hasLocation = (p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lng);
 const when = (p) => new Date(p.at).toLocaleString('ar-SA-u-ca-gregory-nu-latn', { dateStyle: 'medium', timeStyle: 'short' });
 
-export function parkingSummary(parking) {
-  if (!parking) return 'ما حفظت موقف';
-  return parking.note || (hasLocation(parking) ? 'الموقع محفوظ' : 'محفوظ بدون موقع');
-}
-
 function edit(parking, save, location) {
   const note = h('input', { type: 'text', value: parking?.note || '', placeholder: 'مثلاً: الدور الثاني، عمود B4' });
   const photo = photoField(parking?.photo, 'صورة للمكان (اختياري)');

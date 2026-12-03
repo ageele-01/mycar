@@ -2,6 +2,7 @@
 
 export const OIL_WARN_KM = 500;
 export const DATE_WARN_DAYS = 30;
+export const ODOMETER_STALE_DAYS = 14;
 
 const ARABIC_DIGITS = /[٠-٩۰-۹]/g;
 
@@ -41,13 +42,26 @@ export function latestOf(records, type) {
   return sortNewest(records.filter((r) => r.type === type))[0] || null;
 }
 
-/** العداد الحالي = أحدث قراءة (من السجلات أو التحديث اليدوي) */
+/**
+ * العداد الحالي = اللي انكتب بالرئيسية.
+ * السجلات اللي نسخت العداد منها (odometerCopied) ما تعتبر قراءة جديدة،
+ * وقراءات السجلات القديمة تنحسب إذا كانت أحدث
+ */
 export function currentOdometer(records, manual) {
   const readings = records
-    .filter((r) => Number.isFinite(r.odometer))
+    .filter((r) => Number.isFinite(r.odometer) && !(manual && r.odometerCopied))
     .map((r) => ({ value: r.odometer, date: r.date, createdAt: r.createdAt }));
   if (manual) readings.push(manual);
   return readings.length ? sortNewest(readings)[0].value : null;
+}
+
+/** كم يوم مر على آخر تحديث للعداد، إذا صار قديم. غير كذا null */
+export function odometerAge(records, manual, today) {
+  const last = manual?.date
+    ?? sortNewest(records.filter((r) => Number.isFinite(r.odometer)))[0]?.date;
+  if (!last) return null;
+  const days = daysBetween(last, today);
+  return days >= ODOMETER_STALE_DAYS ? days : null;
 }
 
 export function oilStatus(records, manual) {

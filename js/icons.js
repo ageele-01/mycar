@@ -14,6 +14,8 @@ const PATHS = {
   tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9-9-9Z"/><path d="M8 8h.01"/>',
   parking: '<rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M9.500 17V7h3.500a3 3 0 0 1 0 6H9.500"/>',
   wallet: '<path d="M4 7a2 2 0 0 1 2-2h11v3M4 7v11a2 2 0 0 0 2 2h14V8H6a2 2 0 0 1-2-1Z"/><path d="M16 14h.01"/>',
+  home: '<path d="M3 11 12 3.500 21 11M5.500 9.500V20h13V9.500M10 20v-5.500h4V20"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2.200"/><circle cx="8" cy="17" r="2.200"/>',
   car: '<path d="M4 17v-5l2-5.500h12l2 5.500v5H4ZM4 12h16M7 17v2.500M17 17v2.500M7.500 14.500h.01M16.500 14.500h.01"/>',

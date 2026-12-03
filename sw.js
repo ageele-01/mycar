@@ -1,8 +1,8 @@
 // الشبكة أولاً عشان توصلك التحديثات، وإذا ما فيه نت نرجع للنسخة المحفوظة
-const CACHE = 'mycar-v4';
+const CACHE = 'mycar-v6';
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/backup.js', 'js/calc.js', 'js/cars.js', 'js/db.js', 'js/icons.js', 'js/parking.js', 'js/types.js', 'js/ui.js',
+  'js/app.js', 'js/backup.js', 'js/calc.js', 'js/db.js', 'js/icons.js', 'js/parking.js', 'js/types.js', 'js/ui.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

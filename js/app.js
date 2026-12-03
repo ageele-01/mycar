@@ -1,20 +1,21 @@
 import * as db from './db.js';
 import {
   parseNumber, todayStr, shiftMonth, sortNewest, latestOf, currentOdometer,
-  oilStatus, dateStatus, latestExpiry, totals,
+  oilStatus, dateStatus, latestExpiry, totals, odometerAge,
 } from './calc.js';
-import { CARS, DEFAULT_CAR, carName } from './cars.js';
 import { TYPES, customType } from './types.js';
 import { h, money, toast, openForm, photoField, showPhoto } from './ui.js';
-import { parkingView, parkingSummary } from './parking.js';
+import { parkingView } from './parking.js';
 import { icon } from './icons.js';
 import { buildBackup, parseBackup } from './backup.js';
 
 const view = document.getElementById('view');
+const nav = document.getElementById('tabs');
+let navigated = false;
 let state = { records: [], settings: {} };
 let summaryMonth = todayStr().slice(0, 7);
 
-const car = () => ({ ...DEFAULT_CAR, ...state.settings.car });
+const carName = () => state.settings.car?.name || state.settings.car?.customName || '';
 const customTiles = () => state.settings.tiles || [];
 const odometerNow = () => currentOdometer(state.records, state.settings.odometer);
 
@@ -85,51 +86,93 @@ function tileStatus(key) {
 
 const BADGES = { green: 'تمام', yellow: 'قرّب', red: 'الحين!' };
 
-function tile(href, look, { line, sub, level } = {}) {
-  const { name, color } = look;
-  return h('a', { className: `tile ${level || ''}`, href, style: `--c:${color}` },
-    h('span', { className: 'tile-head' },
-      h('span', { className: 'tile-icon' }, icon(look.icon)),
-      level && h('span', { className: 'badge' }, BADGES[level])),
-    h('strong', {}, name),
-    h('span', { className: 'line' }, line || ''),
-    sub && h('span', { className: 'sub' }, sub));
+function row(key, look, { line, sub, level } = {}) {
+  return h('a', { className: `row ${level || ''}`, href: `#/t/${key}`, style: `--c:${look.color}` },
+    h('span', { className: 'row-icon' }, icon(look.icon)),
+    h('span', { className: 'row-text' },
+      h('strong', {}, look.name),
+      h('span', { className: 'line' }, line || ''),
+      sub && h('span', { className: 'sub' }, sub)),
+    level && h('span', { className: 'badge' }, BADGES[level]));
 }
 
 function hero() {
-  const current = car();
+  const name = carName();
   const odometer = odometerNow();
+  const age = odometerAge(state.records, state.settings.odometer, todayStr());
   return h('section', { className: 'hero' },
-    h('h1', {}, `${carName(current)} ${current.year}`),
+    h('h1', {}, h('button', { className: 'car-name', onclick: editCarName },
+      name || 'اكتب اسم سيارتك', h('span', { ariaHidden: 'true' }, ' ✎'))),
     h('div', { className: 'odo' },
       h('span', { className: 'odo-value' }, odometer === null ? '------' : String(odometer)),
       h('span', {}, 'كم'),
-      h('button', { className: 'btn small', onclick: editOdometer }, 'حدّث العداد')));
+      h('button', { className: 'btn small', onclick: () => editOdometer() }, 'حدّث العداد')),
+    age !== null && h('p', { className: 'stale' }, `مر ${age} يوم على آخر تحديث، حدّث العداد`));
 }
 
+const MAIN_KEYS = ['oil', 'fuel', 'insurance', 'fine'];
+const URGENCY = { red: 0, yellow: 1 };
+
 function home() {
-  const month = totals(state.records, todayStr().slice(0, 7)).total;
+  const items = allTypeKeys()
+    .map((key) => ({ key, status: tileStatus(key) }))
+    .filter(({ key, status }) => MAIN_KEYS.includes(key) || status.level in URGENCY)
+    .sort((a, b) => (URGENCY[a.status.level] ?? 2) - (URGENCY[b.status.level] ?? 2));
   return [
     h('div', { className: 'top' },
-      h('a', { className: 'link', href: '#/car' }, icon('car'), 'غيّر السيارة'),
       h('a', { className: 'link', href: '#/settings' }, icon('gear'), 'الإعدادات')),
     hero(),
-    h('div', { className: 'grid' },
-      allTypeKeys().map((key) => {
-        return tile(`#/t/${key}`, typeOf(key), tileStatus(key));
-      }),
-      tile('#/parking', { icon: 'parking', name: 'وين وقفت سيارتي', color: '#4553d6' }, { line: parkingSummary(state.settings.parking) }),
-      tile('#/summary', { icon: 'wallet', name: 'ملخص المصاريف', color: '#0d8a74' }, { line: `هذا الشهر: ${money(month)}` }),
-      h('button', { className: 'tile add', onclick: () => editTile() }, h('span', { className: 'tile-icon' }, icon('plus')), h('strong', {}, 'مربع جديد'))),
+    h('div', { className: 'list' }, items.map(({ key, status }) => row(key, typeOf(key), status))),
   ];
 }
 
-const header = (title, iconName) => h('header', { className: 'page-head' },
-  h('a', { className: 'btn small', href: '#/' }, '→ رجوع'),
+function sectionsPage() {
+  return [
+    header('الأقسام', 'list', false),
+    h('div', { className: 'list' }, allTypeKeys().map((key) => row(key, typeOf(key), tileStatus(key)))),
+    h('button', { className: 'btn add', onclick: () => editTile() }, icon('plus'), 'قسم جديد'),
+  ];
+}
+
+function pickRecordType() {
+  const dialog = h('dialog', { className: 'sheet picker', onclose: () => dialog.remove() },
+    h('h2', {}, 'وش تبي تسجل؟'),
+    h('div', { className: 'choices' }, allTypeKeys().map((key) => {
+      const type = typeOf(key);
+      return h('button', {
+        className: 'choice', style: `--c:${type.color}`,
+        onclick: () => { dialog.close(); editRecord(key); },
+      }, h('span', { className: 'row-icon' }, icon(type.icon)), type.name);
+    })),
+    h('button', { className: 'btn', onclick: () => dialog.close() }, 'إلغاء'));
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+function renderTabs(page) {
+  const active = { sections: 'sections', t: 'sections', summary: 'summary', parking: 'parking' }[page] || '';
+  const tab = (id, iconName, label) => h('a', {
+    className: 'tab', href: `#/${id}`, ariaCurrent: id === active ? 'page' : undefined,
+  }, icon(iconName), label);
+  nav.replaceChildren(
+    tab('', 'home', 'الرئيسية'),
+    tab('sections', 'list', 'الأقسام'),
+    h('button', { className: 'fab', ariaLabel: 'سجل جديد', onclick: pickRecordType }, icon('plus')),
+    tab('summary', 'wallet', 'المصاريف'),
+    tab('parking', 'parking', 'الموقف'));
+}
+
+const goBack = () => { if (navigated) history.back(); else location.hash = '#/'; };
+
+const header = (title, iconName, back = true) => h('header', { className: 'page-head' },
+  back && h('button', { className: 'btn small', onclick: goBack }, '→ رجوع'),
   h('h1', { className: 'title' }, icon(iconName), title));
+
+const ODOMETER_FIELD = { key: 'odometer', label: 'العداد وقت التغيير (للتصحيح)', short: 'العداد', kind: 'number', required: true };
 
 function recordCard(type, record) {
   const details = type.fields.filter((f) => f.key !== 'date' && f.kind !== 'check' && record[f.key] !== undefined);
+  if (record.odometer !== undefined) details.push(ODOMETER_FIELD);
   return h('article', { className: 'card' },
     h('div', { className: 'card-head' }, h('h3', {}, type.title(record)), h('time', {}, record.date)),
     h('dl', {}, details.map((f) => [
@@ -162,7 +205,7 @@ function typePage(key) {
     h('button', { className: 'btn primary big', onclick: () => editRecord(key) }, '＋ سجل جديد'),
     type.custom && h('div', { className: 'actions' },
       h('button', { className: 'btn small', onclick: () => editTile(key.slice(7)) }, 'تعديل الاسم'),
-      h('button', { className: 'btn small danger', onclick: () => removeTile(key.slice(7)) }, 'حذف المربع')),
+      h('button', { className: 'btn small danger', onclick: () => removeTile(key.slice(7)) }, 'حذف القسم')),
     records.length ? records.map((r) => recordCard(type, r)) : h('p', { className: 'empty' }, 'ما فيه سجلات للحين.'),
   ];
 }
@@ -182,38 +225,13 @@ function summaryPage() {
         : h('p', { className: 'empty' }, 'ما فيه مصاريف'));
   };
   return [
-    header('ملخص المصاريف', 'wallet'),
+    header('ملخص المصاريف', 'wallet', false),
     h('div', { className: 'month-nav' },
       h('button', { className: 'btn small', onclick: () => move(-1) }, 'السابق'),
       h('strong', {}, summaryMonth),
       h('button', { className: 'btn small', onclick: () => move(1) }, 'التالي')),
     breakdown(`شهر ${summaryMonth}`, month),
     breakdown(`سنة ${summaryMonth.slice(0, 4)}`, year),
-  ];
-}
-
-function carPage() {
-  const current = car();
-  const model = h('select', {}, CARS.map((c) => h('option', { value: c.id, selected: c.id === current.model }, c.name)));
-  const name = h('input', { type: 'text', value: current.customName, placeholder: 'اكتب اسم سيارتك' });
-  const nameField = h('div', { className: 'field' }, h('label', {}, 'اسم السيارة', name));
-  const year = h('input', { type: 'text', inputMode: 'numeric', value: String(current.year) });
-  const toggleName = () => { nameField.hidden = model.value !== 'other'; };
-  model.addEventListener('change', toggleName);
-  toggleName();
-  const save = async () => {
-    const y = parseNumber(year.value);
-    if (!Number.isInteger(y) || y < 1950 || y > new Date().getFullYear() + 1) return toast('تأكد من سنة الموديل');
-    await db.saveSetting('car', { model: model.value, year: y, customName: name.value.trim() });
-    location.hash = '#/';
-    await refresh();
-  };
-  return [
-    header('سيارتي', 'car'),
-    h('div', { className: 'field' }, h('label', {}, 'السيارة', model)),
-    nameField,
-    h('div', { className: 'field' }, h('label', {}, 'سنة الموديل', year)),
-    h('button', { className: 'btn primary big', onclick: save }, 'حفظ'),
   ];
 }
 
@@ -278,6 +296,7 @@ function readFields(fields, inputs) {
     if (field.kind === 'check') { data[field.key] = input.checked; continue; }
     const raw = input.value.trim();
     if (!raw) {
+      if (field.today) data[field.key] = todayStr();
       if (field.required) throw new Error(`عبّ خانة: ${field.label}`);
       continue;
     }
@@ -292,30 +311,44 @@ function readFields(fields, inputs) {
 }
 
 function editRecord(key, record) {
+  // سجل زيت جديد يحتاج العداد: إذا ما انكتب للحين نطلبه أول
+  if (key === 'oil' && !record && odometerNow() === null) {
+    editOdometer(() => editRecord(key));
+    return;
+  }
   const type = typeOf(key);
-  const inputs = Object.fromEntries(type.fields.map((f) => [f.key, buildInput(f, record)]));
+  const fields = key === 'oil' && record ? [...type.fields, ODOMETER_FIELD] : type.fields;
+  const inputs = Object.fromEntries(fields.map((f) => [f.key, buildInput(f, record)]));
   const photo = photoField(record?.photo);
-  const content = [type.fields.map((f) => inputs[f.key].element), photo.element];
+  const content = [fields.map((f) => inputs[f.key].element), photo.element];
 
   if (key === 'oil') {
     const hint = h('p', { className: 'banner' });
     const update = () => {
-      const odo = parseNumber(inputs.odometer.input.value);
+      const odo = record ? parseNumber(inputs.odometer.input.value) : odometerNow();
       const interval = parseNumber(inputs.interval.input.value);
-      hint.hidden = odo === null || !interval;
-      if (!hint.hidden) hint.textContent = `إذا وصل العداد ${odo + interval} غيّر زيتك`;
+      hint.hidden = odo === null;
+      const base = record ? '' : `العداد الحالي ${odo}`;
+      const due = interval ? `إذا وصل العداد ${odo + interval} غيّر زيتك` : '';
+      hint.textContent = [base, due].filter(Boolean).join('، ');
+      hint.hidden ||= !hint.textContent;
     };
-    inputs.odometer.input.addEventListener('input', update);
+    inputs.odometer?.input.addEventListener('input', update);
     inputs.interval.input.addEventListener('input', update);
     update();
     content.splice(1, 0, hint);
   }
 
   openForm(record ? `تعديل: ${type.name}` : type.name, content.flat(), async () => {
-    const data = readFields(type.fields, inputs);
+    const data = readFields(fields, inputs);
     const image = await photo.value();
+    // العداد ينكتب من الرئيسية: السجل الجديد ياخذه تلقائياً، والقديم يحتفظ بقراءته
+    const auto = record ? record.odometer
+      : key === 'oil' || data.date === todayStr() ? odometerNow() : null;
     await db.saveRecord({
+      ...(Number.isFinite(auto) ? { odometer: auto } : {}),
       ...data,
+      ...(Number.isFinite(data.odometer ?? auto) ? { odometerCopied: record && key !== 'oil' ? Boolean(record.odometerCopied) : true } : {}),
       ...(image ? { photo: image } : {}),
       id: record?.id || crypto.randomUUID(),
       type: key,
@@ -326,21 +359,31 @@ function editRecord(key, record) {
   });
 }
 
-function editOdometer() {
+function editOdometer(then) {
   const input = h('input', { type: 'text', inputMode: 'numeric', value: odometerNow() ?? '', autocomplete: 'off' });
   openForm('حدّث العداد', h('div', { className: 'field' }, h('label', {}, 'كم العداد الحين؟', input)), async () => {
     const value = parseNumber(input.value);
     if (value === null) throw new Error('اكتب رقم العداد');
     await setSetting('odometer', { value, date: todayStr(), createdAt: Date.now() });
+    then?.();
+  });
+}
+
+function editCarName() {
+  const input = h('input', { type: 'text', value: carName(), placeholder: 'مثلاً: كورولا 2015', maxLength: 40, autocomplete: 'off' });
+  openForm('اسم سيارتك', h('div', { className: 'field' }, h('label', {}, 'اكتب اسم سيارتك', input)), async () => {
+    const name = input.value.trim();
+    if (!name) throw new Error('اكتب اسم سيارتك');
+    await setSetting('car', { name });
   });
 }
 
 function editTile(id) {
   const existing = customTiles().find((t) => t.id === id);
   const input = h('input', { type: 'text', value: existing?.name || '', placeholder: 'مثلاً: تظليل', maxLength: 30 });
-  openForm(existing ? 'تعديل اسم المربع' : 'مربع جديد', h('div', { className: 'field' }, h('label', {}, 'اسم المربع', input)), async () => {
+  openForm(existing ? 'تعديل اسم القسم' : 'قسم جديد', h('div', { className: 'field' }, h('label', {}, 'اسم القسم', input)), async () => {
     const name = input.value.trim();
-    if (!name) throw new Error('اكتب اسم المربع');
+    if (!name) throw new Error('اكتب اسم القسم');
     const tiles = existing
       ? customTiles().map((t) => (t.id === id ? { ...t, name } : t))
       : [...customTiles(), { id: crypto.randomUUID(), name }];
@@ -350,10 +393,10 @@ function editTile(id) {
 
 async function removeTile(id) {
   const ids = state.records.filter((r) => r.type === `custom:${id}`).map((r) => r.id);
-  if (!confirm(`تحذف المربع ومعه ${ids.length} سجل؟`)) return;
+  if (!confirm(`تحذف القسم ومعه ${ids.length} سجل؟`)) return;
   await db.deleteRecords(ids);
   await db.saveSetting('tiles', customTiles().filter((t) => t.id !== id));
-  location.hash = '#/';
+  location.replace('#/sections');
   await refresh();
 }
 
@@ -363,15 +406,17 @@ function render() {
   const [, page, key] = location.hash.split('/');
   let content;
   if (page === 't' && typeOf(key)) content = typePage(key);
-  else if (page === 'parking') content = [header('وين وقفت سيارتي', 'parking'), ...parkingView(state.settings.parking, (p) => setSetting('parking', p))];
+  else if (page === 'parking') content = [header('وين وقفت سيارتي', 'parking', false), ...parkingView(state.settings.parking, (p) => setSetting('parking', p))];
+  else if (page === 'sections') content = sectionsPage();
   else if (page === 'summary') content = summaryPage();
-  else if (page === 'car') content = carPage();
   else if (page === 'settings') content = settingsPage();
   else content = home();
   view.replaceChildren(...content.flat().filter(Boolean));
+  renderTabs(page);
 }
 
 window.addEventListener('hashchange', () => {
+  navigated = true;
   document.querySelectorAll('dialog').forEach((d) => d.close());
   render();
   window.scrollTo(0, 0);
@@ -379,7 +424,7 @@ window.addEventListener('hashchange', () => {
 
 // إذا رجعت للتطبيق بيوم ثاني، تتحدث التنبيهات
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && !document.querySelector('dialog[open]') && location.hash !== '#/car') render();
+  if (!document.hidden && !document.querySelector('dialog[open]')) render();
 });
 
 refresh().catch(() => {
